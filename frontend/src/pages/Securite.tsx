@@ -4,6 +4,8 @@ import ResultatAnalyse from "../components/ResultatAnalyse";
 
 type Props = {
   problemes: Probleme[] | null;
+  corrigees: Probleme[];
+  onAppliquer: (probleme: Probleme) => boolean;
   onChangePage: (page: string) => void;
 };
 
@@ -12,7 +14,7 @@ function simplifier(texte: string) {
   return texte.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
-function Securite({ problemes, onChangePage }: Props) {
+function Securite({ problemes, corrigees, onAppliquer, onChangePage }: Props) {
   // Pas encore d'analyse
   if (problemes === null) {
     return (
@@ -46,7 +48,7 @@ function Securite({ problemes, onChangePage }: Props) {
         </div>
       </section>
 
-      <ResultatAnalyse problemes={problemesSecurite} />
+      <ResultatAnalyse problemes={problemesSecurite} corrigees={corrigees} onAppliquer={onAppliquer} />
     </div>
   );
 }

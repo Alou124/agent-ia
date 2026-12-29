@@ -8,12 +8,20 @@ const MODE_DEMO = true;
 const api = axios.create({ baseURL: "http://localhost:5000" });
 
 // Fait semblant d'attendre (pour le mode démo)
-const attendre = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const attente = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// Mode démo : le petit commentaire ajouté pour simuler une correction
+function marqueur(nom: string) {
+  if (nom.endsWith(".py")) return "# corrigé par DevFlow";
+  if (nom.endsWith(".html")) return "<!-- corrigé par DevFlow -->";
+  if (nom.endsWith(".css")) return "/* corrigé par DevFlow */";
+  return "// corrigé par DevFlow";
+}
 
 // 1) Importer le projet : on envoie les fichiers lus dans le navigateur
 export async function importerProjet(nomProjet: string, fichiers: Fichier[]): Promise<Fichier[]> {
   if (MODE_DEMO) {
-    await attendre(600);
+    await attente(600);
     return fichiers;
   }
   await api.post("/importer", { nom_projet: nomProjet, fichiers: fichiers });
@@ -23,39 +31,30 @@ export async function importerProjet(nomProjet: string, fichiers: Fichier[]): Pr
 // 2) Lancer l'analyse
 export async function lancerAnalyse(fichiers: Fichier[]): Promise<Probleme[]> {
   if (MODE_DEMO) {
-    await attendre(1200);
-    return [
-      {
-        fichier: "app.py",
-        localisation: "ligne 12",
-        type: "Sécurité",
-        gravite: "Grave",
-        explication: "Le mot de passe est écrit directement dans le code.",
-        pourquoi: "Si quelqu'un voit ton code, il voit ton mot de passe.",
-        avant: 'password = "123456"',
-        apres: 'password = os.getenv("MOT_DE_PASSE")',
-      },
-      {
-        fichier: "index.html",
-        localisation: "ligne 1",
-        type: "Code mal écrit",
-        gravite: "Moyen",
-        explication: "La page n'a pas de structure HTML complète.",
-        pourquoi: "Les navigateurs peuvent l'afficher de façon imprévisible.",
-        avant: "<h1>Hello</h1>",
-        apres: "<!doctype html>\n<html>\n  <body>\n    <h1>Hello</h1>\n  </body>\n</html>",
-      },
-      {
-        fichier: "style.css",
-        localisation: "ligne 1",
-        type: "Style",
-        gravite: "Faible",
-        explication: "La couleur est écrite avec un nom au lieu d'un code.",
-        pourquoi: "C'est moins précis et plus difficile à modifier.",
-        avant: "h1 { color: red; }",
-        apres: "h1 { color: #ff0000; }",
-      },
-    ];
+    await attente(1200);
+    // Démo : on invente 3 problèmes au maximum à partir de la 1re ligne de tes vrais fichiers,
+    // pour que "Appliquer la correction" modifie vraiment ton projet.
+    const gravites: Probleme["gravite"][] = ["Grave", "Moyen", "Faible"];
+    const types = ["Sécurité", "Code mal écrit", "Style"];
+    const problemes: Probleme[] = [];
+    for (const f of fichiers) {
+      if (problemes.length === 3) break;
+      const lignes = f.contenu.split(/\r?\n/);
+      const numero = lignes.findIndex((l) => l.trim() !== "");
+      if (numero === -1) continue;
+      const i = problemes.length;
+      problemes.push({
+        fichier: f.chemin,
+        localisation: "ligne " + (numero + 1),
+        type: types[i],
+        gravite: gravites[i],
+        explication: "Exemple du mode démo : cette ligne sert à tester le bouton « Appliquer la correction ».",
+        pourquoi: "Ce problème est inventé à partir de ton vrai fichier, en attendant l'IA de l'équipe.",
+        avant: lignes[numero],
+        apres: lignes[numero] + "  " + marqueur(f.nom),
+      });
+    }
+    return problemes;
   }
   const reponse = await api.post("/analyser", { fichiers });
   return reponse.data.problemes;
@@ -64,7 +63,7 @@ export async function lancerAnalyse(fichiers: Fichier[]): Promise<Probleme[]> {
 // 3) Envoyer un message au chat
 export async function envoyerMessage(question: string): Promise<string> {
   if (MODE_DEMO) {
-    await attendre(800);
+    await attente(800);
     return "Réponse de démonstration : ton projet est petit et simple.";
   }
   const reponse = await api.post("/chat", { question });
@@ -78,7 +77,7 @@ export async function recupererRapport(
   problemes: Probleme[]
 ): Promise<Rapport> {
   if (MODE_DEMO) {
-    await attendre(1000);
+    await attente(1000);
     return {
       nom_projet: nomProjet,
       nombre_fichiers: nombreFichiers,

@@ -1,2 +1,68 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------- Animations du bot (voir BotAnime.tsx) ---------- */
+.bot-flotte {
+  animation: bot-flotter 3s ease-in-out infinite;
+}
+
+.bot-ombre {
+  transform-box: fill-box;
+  transform-origin: center;
+  opacity: 0.2;
+  animation: bot-ombre 3s ease-in-out infinite;
+}
+
+.bot-oeil {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: bot-clignoter 4s infinite;
+}
+
+.bot-antenne {
+  animation: bot-antenne 1.5s ease-in-out infinite;
+}
+
+.bot-bras {
+  transform-box: view-box;
+  transform-origin: 147px 151px; /* l'épaule */
+  animation: bot-saluer 5s ease-in-out infinite;
+}
+
+@keyframes bot-flotter {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes bot-ombre {
+  0%, 100% { transform: scaleX(1); opacity: 0.25; }
+  50% { transform: scaleX(0.75); opacity: 0.12; }
+}
+
+@keyframes bot-clignoter {
+  0%, 90%, 100% { transform: scaleY(1); }
+  94% { transform: scaleY(0.08); }
+}
+
+@keyframes bot-antenne {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.3; }
+}
+
+/* Le bras reste en bas, puis se lève et salue 2 fois */
+@keyframes bot-saluer {
+  0%, 55%, 100% { transform: rotate(0deg); }
+  62% { transform: rotate(-125deg); }
+  68% { transform: rotate(-150deg); }
+  74% { transform: rotate(-120deg); }
+  80% { transform: rotate(-150deg); }
+  86% { transform: rotate(-120deg); }
+  92% { transform: rotate(0deg); }
+}
+
+/* Pour les personnes qui préfèrent éviter les animations */
+@media (prefers-reduced-motion: reduce) {
+  .bot-flotte, .bot-ombre, .bot-oeil, .bot-antenne, .bot-bras {
+    animation: none;
+  }
+}

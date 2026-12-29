@@ -4,6 +4,8 @@ import AvantApres from "./AvantApres";
 
 type Props = {
   problemes: Probleme[];
+  corrigees: Probleme[]; // les problèmes dont la correction est déjà appliquée
+  onAppliquer: (probleme: Probleme) => boolean;
 };
 
 // Une couleur par niveau de gravité (écrites en entier pour Tailwind)
@@ -13,7 +15,7 @@ const couleurs = {
   Grave: "bg-red-600",
 };
 
-function ResultatAnalyse({ problemes }: Props) {
+function ResultatAnalyse({ problemes, corrigees, onAppliquer }: Props) {
   if (problemes.length === 0) {
     return (
       <section className="rounded-2xl bg-white dark:bg-slate-800 p-5 shadow-sm">
@@ -27,12 +29,17 @@ function ResultatAnalyse({ problemes }: Props) {
     );
   }
 
+  const nombreCorrigees = problemes.filter((p) => corrigees.includes(p)).length;
+
   return (
     <section className="rounded-2xl bg-white dark:bg-slate-800 p-5 shadow-sm">
       <h2 className="flex items-center gap-2 text-lg font-bold">
         <Search size={22} className="text-violet-600" />
         Résultat de l'analyse ({problemes.length} problèmes)
       </h2>
+      <p className="mt-1 text-sm text-slate-500">
+        {nombreCorrigees} / {problemes.length} correction(s) appliquée(s)
+      </p>
 
       <div className="mt-4 flex flex-col gap-4">
         {problemes.map((p, index) => (
@@ -60,8 +67,13 @@ function ResultatAnalyse({ problemes }: Props) {
               {p.pourquoi}
             </p>
 
-            {/* On réutilise le composant AvantApres */}
-            <AvantApres avant={p.avant} apres={p.apres} />
+            {/* Le code avant / après, avec les boutons Appliquer et Copier */}
+            <AvantApres
+              avant={p.avant}
+              apres={p.apres}
+              applique={corrigees.includes(p)}
+              onAppliquer={() => onAppliquer(p)}
+            />
           </div>
         ))}
       </div>

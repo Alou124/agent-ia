@@ -4,7 +4,7 @@ import { FolderOpen, CloudUpload, Loader } from "lucide-react";
 import type { Fichier } from "../types";
 
 type Props = {
-  onImporter: (nomProjet: string, fichiers: Fichier[]) => void;
+  onImporter: (nomProjet: string, fichiers: Fichier[], toutes: File[]) => void;
   chargement: boolean;
 };
 
@@ -12,7 +12,7 @@ type Props = {
 const EXTENSIONS = [".py", ".html", ".css", ".js", ".java", ".php", ".c", ".cpp"];
 // Les dossiers qu'on ignore
 const IGNORES = ["__pycache__", "node_modules", ".git", ".vscode"];
-// Taille maximale d'un fichier (200 Ko) pour ne pas surcharger l'IA
+// Taille maximale d'un fichier analysé (200 Ko) pour ne pas surcharger l'IA
 const TAILLE_MAX = 200 * 1024;
 
 function ImportProjet({ onImporter, chargement }: Props) {
@@ -37,12 +37,13 @@ function ImportProjet({ onImporter, chargement }: Props) {
     // Le chemin d'un fichier ressemble à "mon-site/src/app.py" : le 1er morceau est le nom du dossier
     const nomProjet = tous[0].webkitRelativePath.split("/")[0];
 
-    // On garde seulement les fichiers utiles
-    const gardes = tous.filter((f) => {
-      const morceaux = f.webkitRelativePath.split("/");
-      const dansDossierIgnore = morceaux.some((m) => IGNORES.includes(m));
+    // Tous les fichiers du projet, sauf ceux des dossiers ignorés (on les garde pour le téléchargement)
+    const toutes = tous.filter((f) => !f.webkitRelativePath.split("/").some((m) => IGNORES.includes(m)));
+
+    // Parmi eux, ceux qu'on envoie à l'analyse
+    const gardes = toutes.filter((f) => {
       const bonneExtension = EXTENSIONS.some((ext) => f.name.toLowerCase().endsWith(ext));
-      return bonneExtension && !dansDossierIgnore && f.size <= TAILLE_MAX;
+      return bonneExtension && f.size <= TAILLE_MAX;
     });
 
     e.target.value = ""; // permet de rechoisir le même dossier plus tard
@@ -60,7 +61,7 @@ function ImportProjet({ onImporter, chargement }: Props) {
     }
     setLecture(false);
 
-    onImporter(nomProjet, fichiers);
+    onImporter(nomProjet, fichiers, toutes);
   }
 
   const occupe = chargement || lecture;
