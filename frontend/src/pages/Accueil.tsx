@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { lireSauvegarde, enregistrer } from "../services/sauvegarde";
+import type { useConversations } from "../services/conversations";
 import {
   MessageCircleMore,
   Search,
@@ -11,34 +13,32 @@ import {
   Play,
   BookOpen,
   ArrowRight,
-  Sparkles,
   Plus,
   SendHorizontal,
   Mic,
   Paperclip,
   CloudUpload,
-  Folder,
   FolderOpen,
-  Atom,
-  FileCode,
-  Triangle,
   ClipboardList,
   Loader,
+  Download,
 } from "lucide-react";
-import type { Fichier, Probleme, Message, Rapport } from "../types";
+import type { Fichier, Probleme, Rapport, Projet } from "../types";
 import { importerProjet, lancerAnalyse, envoyerMessage, recupererRapport } from "../services/api";
+import { appliquerCorrection, construireRapport, construireZip, telecharger } from "../services/projet";
 import ImportProjet from "../components/ImportProjet";
 import ListeFichiers from "../components/ListeFichiers";
 import ResultatAnalyse from "../components/ResultatAnalyse";
 import ChatBox from "../components/ChatBox";
 import RapportFinal from "../components/RapportFinal";
+import BotAnime from "../components/BotAnime";
 import Securite from "./Securite";
-import Parametres from "./Parametres";
 import Aide from "./Aide";
 
 type Props = {
   page: string;
   onChangePage: (page: string) => void;
+  discussions: ReturnType<typeof useConversations>;
 };
 
 // Les 6 cartes colorées
@@ -51,35 +51,61 @@ const cartes = [
   { page: "rapports", icone: ChartColumn, titre: "Rapports", texte: "Voir les résultats", fond: "from-fuchsia-100 dark:from-fuchsia-900/40", couleur: "text-fuchsia-500" },
 ];
 
-// Les projets récents (exemples)
-const projets = [
-  { nom: "Mon application React", techno: "React • Tailwind CSS", icone: Atom, couleur: "text-sky-500", connecte: true, fichiers: 24 },
-  { nom: "API Python", techno: "Python • FastAPI", icone: FileCode, couleur: "text-yellow-500", connecte: false, fichiers: 18 },
-  { nom: "Portfolio Next.js", techno: "Next.js • TypeScript", icone: Triangle, couleur: "text-slate-900 dark:text-slate-100", connecte: true, fichiers: 12 },
-];
-
-function Accueil({ page, onChangePage }: Props) {
+function Accueil({ page, onChangePage, discussions }: Props) {
+  const { active, ajouterMessage } = discussions;
   // ---------- La mémoire de la page (toujours au début) ----------
-  const [nomProjet, setNomProjet] = useState("");
-  const [fichiers, setFichiers] = useState<Fichier[]>([]);
+  const [projets, setProjets] = useState<Projet[]>([]); // du plus récent au plus ancien
   const [problemes, setProblemes] = useState<Probleme[] | null>(null);
   const [rapport, setRapport] = useState<Rapport | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [attente, setAttente] = useState(false);
+  const [enAttente, setEnAttente] = useState<number[]>([]); // les discussions qui attendent une réponse
   const [chargement, setChargement] = useState(false);
   const [erreur, setErreur] = useState("");
+  const [corrigees, setCorrigees] = useState<Probleme[]>([]); // les problèmes dont la correction est appliquée
+  const [telechargement, setTelechargement] = useState(false);
+
+  // ---------- Sauvegarde : on relit au démarrage, puis on enregistre à chaque changement ----------
+  const [pret, setPret] = useState<boolean | null>(null); // null : lecture en cours, false : lecture ratée
+
+  useEffect(() => {
+    lireSauvegarde()
+      .then((s) => {
+        if (s !== undefined) {
+          setProjets(s.projets);
+          setProblemes(s.problemes);
+          setCorrigees(s.corrigees);
+          setRapport(s.rapport);
+        }
+        setPret(true);
+      })
+      .catch(() => {
+        setErreur("La sauvegarde est illisible : les projets seront perdus à l'actualisation.");
+        setPret(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    if (pret !== true) return; // ne pas écraser la sauvegarde avant de l'avoir relue
+    enregistrer({ projets, problemes, corrigees, rapport }).catch(() =>
+      setErreur("Impossible d'enregistrer : les projets seront perdus à l'actualisation.")
+    );
+  }, [pret, projets, problemes, corrigees, rapport]);
+
+  // Le projet "actif" (analysé, discuté avec le chat, résumé dans le rapport) = le plus récent
+  const projetActif = projets.length > 0 ? projets[0] : null;
+  const fichiers = projetActif !== null ? projetActif.fichiers : [];
+  const nomProjet = projetActif !== null ? projetActif.nom : "";
 
   // ---------- Importer le projet ----------
-  async function gererImport(nom: string, liste: Fichier[]) {
+  async function gererImport(nom: string, liste: Fichier[], toutes: File[]) {
     setChargement(true);
     setErreur("");
     setProblemes(null); // nouveau projet : on efface l'ancienne analyse
-    setRapport(null); // l'ancien rapport
-    setMessages([]); // et l'ancienne discussion
+    setRapport(null); // l'ancien rapport (les discussions, elles, sont gardées)
+    setCorrigees([]); // et les anciennes corrections
     try {
       const resultat = await importerProjet(nom, liste);
-      setFichiers(resultat);
-      setNomProjet(nom);
+      // Le nouveau projet passe en premier. Si le même dossier est réimporté, on remplace son ancienne version.
+      setProjets((anciens) => [{ nom: nom, fichiers: resultat, toutes: toutes.map((f) => ({ chemin: f.webkitRelativePath, fichier: f })) }, ...anciens.filter((p) => p.nom !== nom)]);
     } catch {
       setErreur("Impossible d'importer le projet. Le serveur est-il lancé ?");
     }
@@ -91,6 +117,7 @@ function Accueil({ page, onChangePage }: Props) {
     setChargement(true);
     setErreur("");
     setRapport(null); // une nouvelle analyse rend l'ancien rapport faux
+    setCorrigees([]); // et on repart de zéro pour les corrections
     try {
       const liste = await lancerAnalyse(fichiers);
       setProblemes(liste);
@@ -114,31 +141,62 @@ function Accueil({ page, onChangePage }: Props) {
     setChargement(false);
   }
 
+  // ---------- Appliquer une correction dans le projet ----------
+  // Renvoie true si le code d'origine a été retrouvé et remplacé
+  function gererCorrection(probleme: Probleme): boolean {
+    if (projetActif === null) return false;
+    const nouveaux = appliquerCorrection(projetActif.fichiers, probleme);
+    if (nouveaux === null) return false;
+    setProjets((anciens) => anciens.map((p, i) => (i === 0 ? { ...p, fichiers: nouveaux } : p)));
+    setCorrigees((anciennes) => [...anciennes, probleme]);
+    return true;
+  }
+
+  // ---------- Télécharger le projet corrigé + le rapport ----------
+  async function gererTelechargement() {
+    if (projetActif === null || rapport === null || problemes === null) return;
+    setTelechargement(true);
+    setErreur("");
+    try {
+      const texte = construireRapport(rapport, problemes, corrigees);
+      const zip = await construireZip(projetActif, texte);
+      telecharger(zip, projetActif.nom + "-corrige.zip");
+    } catch {
+      setErreur("Impossible de préparer le téléchargement.");
+    }
+    setTelechargement(false);
+  }
+
+  // ---------- Télécharger le rapport seul ----------
+  function gererTelechargementRapport() {
+    if (rapport === null || problemes === null) return;
+    const texte = construireRapport(rapport, problemes, corrigees);
+    telecharger(new Blob([texte], { type: "text/markdown;charset=utf-8" }), "RAPPORT_DEVFLOW.md");
+  }
+
   // ---------- Envoyer un message au chat ----------
   async function gererMessage(question: string) {
-    setMessages((anciens) => [...anciens, { auteur: "utilisateur", texte: question }]);
-    setAttente(true);
+    const id = active.id; // la réponse ira ici, même si on change de discussion entre-temps
+    ajouterMessage(id, { auteur: "utilisateur", texte: question });
+    setEnAttente((ids) => [...ids, id]);
     try {
       const texte = await envoyerMessage(question);
-      setMessages((anciens) => [...anciens, { auteur: "ia", texte: texte }]);
+      ajouterMessage(id, { auteur: "ia", texte: texte });
     } catch {
-      setMessages((anciens) => [
-        ...anciens,
-        { auteur: "ia", texte: "Erreur : impossible de contacter l'IA." },
-      ]);
+      ajouterMessage(id, { auteur: "ia", texte: "Erreur : impossible de contacter l'IA." });
     }
-    setAttente(false);
+    setEnAttente((ids) => ids.filter((x) => x !== id));
   }
 
   // ---------- Page : Mes projets ----------
   if (page === "projets") {
     return (
       <div className="flex flex-col gap-4">
-        <ImportProjet onImporter={gererImport} chargement={chargement} />
+        <ImportProjet onImporter={gererImport} chargement={chargement || pret === null} />
         {erreur !== "" && (
           <p className="rounded-xl bg-red-100 dark:bg-red-950/60 p-3 text-red-700 dark:text-red-300">{erreur}</p>
         )}
-        <ListeFichiers fichiers={fichiers} />
+        <ListeFichiers projets={projets} />
 
         {fichiers.length > 0 && (
           <button
@@ -171,6 +229,9 @@ function Accueil({ page, onChangePage }: Props) {
 
     return (
       <div className="flex flex-col gap-4">
+        <p className="text-sm text-slate-500">
+          Projet analysé : <strong>{nomProjet}</strong> (le dernier importé)
+        </p>
         <button
           onClick={gererAnalyse}
           disabled={chargement}
@@ -191,7 +252,9 @@ function Accueil({ page, onChangePage }: Props) {
           <p className="rounded-xl bg-red-100 dark:bg-red-950/60 p-3 text-red-700 dark:text-red-300">{erreur}</p>
         )}
 
-        {problemes !== null && <ResultatAnalyse problemes={problemes} />}
+        {problemes !== null && (
+          <ResultatAnalyse problemes={problemes} corrigees={corrigees} onAppliquer={gererCorrection} />
+        )}
 
         {problemes !== null && (
           <button
@@ -207,24 +270,14 @@ function Accueil({ page, onChangePage }: Props) {
 
   // ---------- Page : Assistant IA (le chat) ----------
   if (page === "assistant") {
-    // Pas encore de projet importé
-    if (fichiers.length === 0) {
-      return (
-        <div className="rounded-2xl bg-white dark:bg-slate-800 p-6 text-center shadow-sm">
-          <p className="text-slate-600 dark:text-slate-300">
-            Importe d'abord un projet pour que l'IA connaisse ton code.
-          </p>
-          <button
-            onClick={() => onChangePage("projets")}
-            className="mx-auto mt-3 flex items-center gap-2 rounded-full bg-linear-to-r from-violet-600 to-sky-500 px-5 py-2.5 font-semibold text-white"
-          >
-            <FolderOpen size={18} /> Importer un projet
-          </button>
-        </div>
-      );
-    }
-
-    return <ChatBox messages={messages} attente={attente} onEnvoyer={gererMessage} />;
+    return (
+      <ChatBox
+        key={active.id}
+        messages={active.messages}
+        attente={enAttente.includes(active.id)}
+        onEnvoyer={gererMessage}
+      />
+    );
   }
 
   // ---------- Page : Rapports ----------
@@ -281,19 +334,50 @@ function Accueil({ page, onChangePage }: Props) {
           <p className="rounded-xl bg-red-100 dark:bg-red-950/60 p-3 text-red-700 dark:text-red-300">{erreur}</p>
         )}
 
-        {rapport !== null && <RapportFinal rapport={rapport} />}
+        {rapport !== null && (
+          <>
+            <RapportFinal rapport={rapport} />
+            <button
+              onClick={gererTelechargementRapport}
+              className="flex items-center justify-center gap-2 rounded-full border border-emerald-700 py-3 font-semibold text-emerald-800 hover:bg-emerald-50 dark:text-emerald-300 dark:hover:bg-slate-700"
+            >
+              <Download size={18} /> Télécharger le rapport (.md)
+            </button>
+            <button
+              onClick={gererTelechargement}
+              disabled={telechargement}
+              className="flex items-center justify-center gap-2 rounded-full bg-emerald-700 py-3 font-semibold text-white shadow-md hover:bg-emerald-600 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {telechargement ? (
+                <>
+                  <Loader size={18} className="animate-spin" /> Préparation du fichier...
+                </>
+              ) : (
+                <>
+                  <Download size={18} /> Télécharger le projet corrigé et le rapport (.zip)
+                </>
+              )}
+            </button>
+            <p className="text-center text-xs text-slate-500">
+              Le .zip contient tout ton projet ({corrigees.length} correction(s) appliquée(s)) et le fichier
+              RAPPORT_DEVFLOW.md.
+            </p>
+          </>
+        )}
       </div>
     );
   }
 
   // ---------- Page : Sécurité ----------
   if (page === "securite") {
-    return <Securite problemes={problemes} onChangePage={onChangePage} />;
-  }
-
-  // ---------- Page : Paramètres ----------
-  if (page === "parametres") {
-    return <Parametres />;
+    return (
+      <Securite
+        problemes={problemes}
+        corrigees={corrigees}
+        onAppliquer={gererCorrection}
+        onChangePage={onChangePage}
+      />
+    );
   }
 
   // ---------- Page : Aide ----------
@@ -308,7 +392,7 @@ function Accueil({ page, onChangePage }: Props) {
 
   // ---------- Page : Accueil ----------
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-1 flex-col gap-6">
       {/* Bienvenue */}
       <section className="flex items-center justify-between gap-6">
         <div className="max-w-md">
@@ -342,9 +426,9 @@ function Accueil({ page, onChangePage }: Props) {
           </div>
         </div>
 
-        {/* Grand logo à droite */}
+        {/* Le bot animé à droite */}
         <div className="hidden flex-col items-center text-center lg:flex">
-          <CodeXml size={130} strokeWidth={2.5} className="text-violet-600" />
+          <BotAnime taille={190} />
           <div className="text-4xl font-extrabold text-indigo-900 dark:text-indigo-200">DevFlow</div>
           <div className="mt-1 text-xs tracking-[0.3em] text-slate-500">CODE • ANALYSE • INNOVE</div>
         </div>
@@ -373,10 +457,10 @@ function Accueil({ page, onChangePage }: Props) {
       </section>
 
       {/* Barre de l'assistant */}
-      <section className="rounded-2xl bg-white dark:bg-slate-800 p-4 shadow-sm">
+      <section className="mt-auto rounded-2xl bg-white dark:bg-slate-800 p-4 shadow-sm">
         <div className="mb-3 flex items-center justify-between">
           <strong className="flex items-center gap-2 text-indigo-900 dark:text-indigo-200">
-            <Sparkles size={18} className="text-violet-600" /> DevFlow Assistant
+            <BotAnime taille={30} /> DevFlow Assistant
           </strong>
           <span className="text-sm text-green-600">● En ligne</span>
         </div>
@@ -414,45 +498,6 @@ function Accueil({ page, onChangePage }: Props) {
           <button className="flex items-center gap-2 rounded-full border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-sm hover:bg-indigo-50 dark:hover:bg-slate-700">
             <Paperclip size={16} className="text-blue-600" /> Joindre un fichier
           </button>
-        </div>
-      </section>
-
-      {/* Projets récents */}
-      <section>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            <Folder size={22} className="fill-blue-500 text-blue-500" /> Mes projets récents
-          </h2>
-          <button
-            onClick={() => onChangePage("projets")}
-            className="flex items-center gap-1 text-sm text-indigo-600"
-          >
-            Voir tout <ArrowRight size={16} />
-          </button>
-        </div>
-
-        <div className="grid gap-3 md:grid-cols-3">
-          {projets.map((projet) => {
-            const Icone = projet.icone;
-            return (
-              <div key={projet.nom} className="rounded-2xl bg-white dark:bg-slate-800 p-4 shadow-sm">
-                <div className="flex items-center gap-3">
-                  <Icone size={34} className={projet.couleur} />
-                  <div className="flex-1">
-                    <div className="font-semibold">{projet.nom}</div>
-                    <div className="text-xs text-slate-500">{projet.techno}</div>
-                  </div>
-                  <ChevronRight size={18} className="text-slate-400" />
-                </div>
-                <div className="mt-3 flex justify-between text-sm">
-                  <span className={projet.connecte ? "text-green-600" : "text-orange-500"}>
-                    ● {projet.connecte ? "Connecté" : "En attente"}
-                  </span>
-                  <span className="text-slate-500">{projet.fichiers} fichiers</span>
-                </div>
-              </div>
-            );
-          })}
         </div>
       </section>
     </div>

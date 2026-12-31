@@ -35,3 +35,16 @@ export type Message = {
   auteur: "utilisateur" | "ia";
   texte: string;
 };
+
+// Une discussion avec l'IA
+export type Conversation = {
+  id: number;
+  messages: Message[];
+};
+
+// Un projet importé
+export type Projet = {
+  nom: string;
+  fichiers: Fichier[]; // les fichiers analysés (avec leur contenu, modifié quand on applique une correction)
+  toutes: { chemin: string; fichier: File }[]; // tous les fichiers du dossier (images comprises), pour pouvoir télécharger le projet complet
+};
